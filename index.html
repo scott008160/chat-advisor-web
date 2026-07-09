@@ -1,0 +1,171 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+<meta charset="UTF-8">
+<title>聊天话术参谋</title>
+<style>
+  body { font-family: -apple-system, sans-serif; max-width: 500px; margin: 40px auto; padding: 0 16px; }
+  textarea, select, input { width: 100%; padding: 10px; font-size: 14px; box-sizing: border-box; margin-top: 4px; }
+  textarea { height: 100px; }
+  button { width: 100%; padding: 12px; margin-top: 14px; font-size: 16px; background: #333; color: white; border: none; border-radius: 6px; }
+  .card { border: 1px solid #ddd; border-radius: 8px; padding: 12px; margin-top: 12px; }
+  .style-tag { display: inline-block; background: #eee; padding: 2px 8px; border-radius: 4px; font-size: 12px; }
+  .text-editable {
+    font-size: 16px; margin: 8px 0; padding: 8px; border: 1px solid #ddd;
+    border-radius: 4px; min-height: 20px; background: #fafafa;
+  }
+  .text-editable:focus { outline: 2px solid #333; background: white; }
+  .reason { color: #888; font-size: 12px; }
+  .action-row { display: flex; gap: 8px; margin-top: 6px; }
+  .copy-btn { font-size: 12px; padding: 4px 10px; width: auto; margin-top: 0; flex: 1; }
+  .copy-btn.copied { background: #4caf50; }
+  label { font-size: 13px; color: #555; display: block; margin-top: 12px; }
+  details { margin-top: 16px; border: 1px solid #eee; border-radius: 6px; padding: 10px; }
+  summary { cursor: pointer; font-weight: bold; font-size: 14px; }
+</style>
+</head>
+<body>
+  <h2>聊天话术参谋</h2>
+
+  <details id="personaBox">
+    <summary>⚙️ 我的说话风格设置</summary>
+    <label>选一个最接近的风格</label>
+    <select id="personaSelect">
+      <option value="说话直接幽默,不爱用太多表情,喜欢开玩笑但不油腻">直男幽默</option>
+      <option value="说话温柔体贴,喜欢用表情和语气词,善于共情">温柔体贴</option>
+      <option value="说话简洁高冷,不爱多说废话,惜字如金">简洁高冷</option>
+      <option value="说话活泼话痨,情绪外露,爱用感叹号和表情包">活泼话痨</option>
+      <option value="custom">自定义...</option>
+    </select>
+    <textarea id="personaCustom" placeholder="自己描述一下你的说话风格" style="display:none; height:60px; margin-top:8px"></textarea>
+  </details>
+
+  <label>对方说话风格(可选,有助于调整回复长度语气)</label>
+  <select id="counterpartSelect">
+    <option value="">不确定/不填</option>
+    <option value="话少惜字,回复简短">话少惜字</option>
+    <option value="话痨,喜欢发很长的消息">话痨</option>
+    <option value="理性克制,不爱表达情绪">理性克制</option>
+    <option value="感性直接,情绪外露">感性直接</option>
+    <option value="爱用表情包和语气词">爱用表情包</option>
+  </select>
+
+  <label>贴上最近几句聊天记录</label>
+  <textarea id="chatInput" placeholder="对方: 今天有点累&#10;我: 怎么了&#10;对方: 就是工作上的事,不想说"></textarea>
+
+  <label>补充说明(可选)</label>
+  <textarea id="noteInput" style="height:50px" placeholder="比如'想安慰她'、'不知道怎么接'"></textarea>
+
+  <button onclick="getSuggestions()">生成建议</button>
+  <div id="results"></div>
+
+<script>
+const API_BASE = 'https://web-production-d03c4.up.railway.app';
+let currentSessionId = null;
+
+// ---- 人设持久化逻辑(同之前) ----
+const personaSelect = document.getElementById('personaSelect');
+const personaCustom = document.getElementById('personaCustom');
+
+personaSelect.addEventListener('change', () => {
+  personaCustom.style.display = personaSelect.value === 'custom' ? 'block' : 'none';
+  savePersona();
+});
+personaCustom.addEventListener('input', savePersona);
+document.getElementById('counterpartSelect').addEventListener('change', () => {
+  localStorage.setItem('counterpartStyle', document.getElementById('counterpartSelect').value);
+});
+
+function savePersona() {
+  const value = personaSelect.value === 'custom' ? personaCustom.value : personaSelect.value;
+  localStorage.setItem('userPersona', value);
+  localStorage.setItem('userPersonaSelect', personaSelect.value);
+}
+function getCurrentPersona() {
+  return personaSelect.value === 'custom' ? personaCustom.value : personaSelect.value;
+}
+
+window.addEventListener('load', () => {
+  const savedSelect = localStorage.getItem('userPersonaSelect');
+  const savedCustomText = localStorage.getItem('userPersona');
+  if (savedSelect) {
+    personaSelect.value = savedSelect;
+    if (savedSelect === 'custom') {
+      personaCustom.style.display = 'block';
+      personaCustom.value = savedCustomText || '';
+    }
+  }
+  const savedCounterpart = localStorage.getItem('counterpartStyle');
+  if (savedCounterpart) document.getElementById('counterpartSelect').value = savedCounterpart;
+  if (savedSelect) document.getElementById('personaBox').removeAttribute('open');
+});
+
+// ---- 生成建议 ----
+async function getSuggestions() {
+  const chat_history = document.getElementById('chatInput').value;
+  const user_note = document.getElementById('noteInput').value;
+  const user_persona = getCurrentPersona();
+  const counterpart_style = document.getElementById('counterpartSelect').value;
+  const resultsDiv = document.getElementById('results');
+
+  if (!chat_history.trim()) {
+    alert('请先贴上聊天记录');
+    return;
+  }
+
+  resultsDiv.innerHTML = "生成中...";
+
+  const res = await fetch(`${API_BASE}/api/suggest`, {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({chat_history, user_note, user_persona, counterpart_style})
+  });
+  const data = await res.json();
+
+  if (data.error) {
+    resultsDiv.innerHTML = `<p style="color:red">${data.error}</p>`;
+    return;
+  }
+
+  currentSessionId = data.session_id;
+
+  resultsDiv.innerHTML = data.suggestions.map((s, idx) => `
+    <div class="card">
+      <span class="style-tag">${s.style}</span>
+      <div class="text-editable" contenteditable="true" id="text-${idx}" data-original="${s.text.replace(/"/g,'&quot;')}">${s.text}</div>
+      <div class="reason">${s.reason}</div>
+      <div class="action-row">
+        <button class="copy-btn" onclick="copyAndReport(${idx}, '${s.style}')">复制这条</button>
+      </div>
+    </div>
+  `).join('');
+}
+
+// ---- 复制并上报反馈 ----
+async function copyAndReport(idx, styleLabel) {
+  const el = document.getElementById(`text-${idx}`);
+  const finalText = el.innerText;
+  const original = el.dataset.original;
+  const wasEdited = finalText.trim() !== original.trim();
+
+  await navigator.clipboard.writeText(finalText);
+
+  const btn = el.parentElement.querySelector('.copy-btn');
+  btn.innerText = '已复制 ✓';
+  btn.classList.add('copied');
+
+  // 上报反馈,不阻塞用户操作,失败也无所谓
+  fetch(`${API_BASE}/api/feedback`, {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({
+      session_id: currentSessionId,
+      adopted_style: styleLabel,
+      was_edited: wasEdited,
+      final_text: finalText
+    })
+  }).catch(() => {});
+}
+</script>
+</body>
+</html>
