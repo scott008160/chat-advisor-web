@@ -2,7 +2,7 @@
 <html lang="zh">
 <head>
 <meta charset="UTF-8">
-<title>聊天话术参谋</title>
+<title>AI聊天话术参谋</title>
 <style>
   body { font-family: -apple-system, sans-serif; max-width: 500px; margin: 40px auto; padding: 0 16px; }
   textarea, select, input { width: 100%; padding: 10px; font-size: 14px; box-sizing: border-box; margin-top: 4px; }
@@ -25,7 +25,7 @@
 </style>
 </head>
 <body>
-  <h2>聊天话术参谋</h2>
+  <h2>AI聊天话术参谋</h2>
 
   <details id="personaBox">
     <summary>⚙️ 我的说话风格设置</summary>
@@ -58,12 +58,16 @@
 
   <button onclick="getSuggestions()">生成建议</button>
   <div id="results"></div>
+  <button id="regenBtn" onclick="regenerate()" style="display:none; background:#888; margin-top:10px">
+    🔄 换一批建议
+  </button>
 
 <script>
 const API_BASE = 'https://web-production-d03c4.up.railway.app';
 let currentSessionId = null;
+let lastSuggestions = [];
 
-// ---- 人设持久化逻辑(同之前) ----
+// ---- 人设持久化逻辑 ----
 const personaSelect = document.getElementById('personaSelect');
 const personaCustom = document.getElementById('personaCustom');
 
@@ -107,6 +111,7 @@ async function getSuggestions() {
   const user_persona = getCurrentPersona();
   const counterpart_style = document.getElementById('counterpartSelect').value;
   const resultsDiv = document.getElementById('results');
+  const regenBtn = document.getElementById('regenBtn');
 
   if (!chat_history.trim()) {
     alert('请先贴上聊天记录');
@@ -114,11 +119,15 @@ async function getSuggestions() {
   }
 
   resultsDiv.innerHTML = "生成中...";
+  regenBtn.style.display = 'none';
 
   const res = await fetch(`${API_BASE}/api/suggest`, {
     method: 'POST',
     headers: {'Content-Type': 'application/json'},
-    body: JSON.stringify({chat_history, user_note, user_persona, counterpart_style})
+    body: JSON.stringify({
+      chat_history, user_note, user_persona, counterpart_style,
+      previous_suggestions: lastSuggestions
+    })
   });
   const data = await res.json();
 
@@ -128,6 +137,7 @@ async function getSuggestions() {
   }
 
   currentSessionId = data.session_id;
+  lastSuggestions = data.suggestions.map(s => s.text);
 
   resultsDiv.innerHTML = data.suggestions.map((s, idx) => `
     <div class="card">
@@ -139,6 +149,12 @@ async function getSuggestions() {
       </div>
     </div>
   `).join('');
+
+  regenBtn.style.display = 'block';
+}
+
+async function regenerate() {
+  await getSuggestions();
 }
 
 // ---- 复制并上报反馈 ----
@@ -154,7 +170,6 @@ async function copyAndReport(idx, styleLabel) {
   btn.innerText = '已复制 ✓';
   btn.classList.add('copied');
 
-  // 上报反馈,不阻塞用户操作,失败也无所谓
   fetch(`${API_BASE}/api/feedback`, {
     method: 'POST',
     headers: {'Content-Type': 'application/json'},
